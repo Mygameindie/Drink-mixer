@@ -64,7 +64,7 @@ let shaking = false;
 function shake(done = () => {}) {
   if (shaking) return;
   if (cup.length < 2 || blended) return done();
-  const color = average(cup).c;
+  const color = withToppings(cup, toppings).c;
   const duration = matchMedia("(prefers-reduced-motion: reduce)").matches
     ? 0
     : 950;
@@ -249,7 +249,7 @@ function scene(color, level, mood = -1, t = 0) {
   box(129, 81, 3, 20, "#ffffffbc");
   box(122, 73, 62, 2, "white");
   if (level) {
-    const [, , , fizz, hot, cold] = average(cup).fx;
+    const [, , , fizz, hot, cold] = withToppings(cup, toppings).fx;
     for (let i = 0; i < Math.round(fizz / 6); i++) {
       const x = 135 + ((i * 17) % 37),
         y = 137 - ((i * 7 + t * 40) % (level * 11 - 4));
@@ -270,6 +270,7 @@ function scene(color, level, mood = -1, t = 0) {
         for (let b of [-2, 2]) box(x + a, y + b, 1, 1, "white");
     }
   }
+  drawExtras();
   ctx.restore();
   for (let [x, h, c] of [
     [248, 45, "#46d4c4"],
@@ -310,7 +311,10 @@ function closeBtn() {
   button(form, "Close", () => modal.close());
 }
 function render(mood = -1) {
-  let d = cup.length ? average(cup) : { c: "#ffffff", fx: labels.map(() => 0) };
+  let d = cup.length
+    ? withToppings(cup, toppings)
+    : { c: "#ffffff", fx: labels.map(() => 0) };
+  renderExtras();
   scene(d.c, cup.length, mood);
   $("#shake").disabled = cup.length < 2 || blended;
   $("#shake").textContent = blended ? "Mixed ✓" : "Shake";
@@ -344,7 +348,7 @@ function render(mood = -1) {
     grid = $("#shelf");
   nav.replaceChildren();
   grid.replaceChildren();
-  ["All", "Classics", "My drinks"].forEach((t, i) =>
+  ["All", "Classics", "My drinks", "Toppings"].forEach((t, i) =>
     button(
       nav,
       t,
@@ -355,6 +359,7 @@ function render(mood = -1) {
       tab === i ? "on" : "",
     ),
   );
+  if (tab === 3) return showPantry(grid);
   let list = tab === 1 ? base : tab === 2 ? shelf : [...shelf, ...base];
   if (!list.length) grid.textContent = "Save or import a drink to see it here.";
   for (let item of list) {
@@ -383,11 +388,17 @@ function render(mood = -1) {
 function pour(d) {
   if (cup.length === 6) return tell("Glass full. Drink or undo a pour.");
   blended = false;
-  cup.push(d);
+  if (d.toppings?.length) {
+    if (toppings.length + d.toppings.length > 3)
+      return tell("Remove toppings first. Three fit in a glass.");
+    const attached = d.toppings.map((t) => ({ ...t }));
+    toppings.push(...attached);
+    cup.push({ name: d.name, ...average(d.parts), attached });
+  } else cup.push(d);
   render();
 }
 function drink() {
-  let { fx } = average(cup),
+  let { fx } = withToppings(cup, toppings),
     i = fx.indexOf(Math.max(...fx)),
     win =
       new Set(cup.map((x) => x.name)).size >= 2 &&
@@ -399,6 +410,7 @@ function drink() {
   }
   blended = false;
   cup = [];
+  toppings = [];
   render(fx[i] ? i : 6);
   tell(
     (win ? "Order complete! +100 • " : "") +
@@ -417,7 +429,7 @@ function editor(blend) {
     "beforeend",
     '<p><label>Drink name<input required maxlength=40 pattern=".*\\S.*" placeholder="Midnight punch"></label></p>',
   );
-  if (blend) note(recipe(cup));
+  if (blend) note(recipe([...cup, ...toppings]));
   else {
     form.insertAdjacentHTML(
       "beforeend",
@@ -441,7 +453,8 @@ function editor(blend) {
     let d = blend
       ? {
           name,
-          ...average(cup),
+          ...withToppings(cup, toppings),
+          toppings: toppings.slice(),
           parts: cup.map(({ name, c, fx }) => ({ name, c, fx })),
         }
       : {
@@ -470,35 +483,14 @@ function details(d) {
     },
     "mint",
   );
-  button(
-    form,
-    "Copy link",
-    async () => {
-      const link = shareLink(d);
-      try {
-        await navigator.clipboard.writeText(link);
-        status.textContent = "Link copied. Send it to a friend!";
-      } catch {
-        status.textContent = "Select and copy the link below.";
-        field.hidden = false;
-        field.focus();
-        field.select();
-      }
-    },
-    "pink",
-  );
-  const status = document.createElement("p");
-  status.textContent = "Anyone with this link can save and remix a copy.";
-  const field = document.createElement("input");
-  field.readOnly = field.hidden = true;
-  field.setAttribute("aria-label", "Drink link");
-  field.value = shareLink(d);
-  form.append(status, field);
+  shareControls(d);
+  recipeToppings(d);
   if (d.parts)
     button(form, "Load recipe", () => {
       if (!cup.length || confirm("Replace current pours?")) {
         blended = false;
         cup = d.parts.slice();
+        toppings = d.toppings?.slice() || [];
         render();
         modal.close();
       }
@@ -526,6 +518,32 @@ function details(d) {
   );
   closeBtn();
 }
+function shareControls(d, isTop = false) {
+  button(
+    form,
+    "Copy link",
+    async () => {
+      const link = shareLink(d, isTop);
+      try {
+        await navigator.clipboard.writeText(link);
+        status.textContent = "Link copied. Send it to a friend!";
+      } catch {
+        status.textContent = "Select and copy the link below.";
+        field.hidden = false;
+        field.focus();
+        field.select();
+      }
+    },
+    "pink",
+  );
+  const status = document.createElement("p");
+  status.textContent = "Anyone with this link can save and remix a copy.";
+  const field = document.createElement("input");
+  field.readOnly = field.hidden = true;
+  field.setAttribute("aria-label", isTop ? "Topping link" : "Drink link");
+  field.value = shareLink(d, isTop);
+  form.append(status, field);
+}
 function clean(d) {
   if (
     typeof d.name !== "string" ||
@@ -539,19 +557,24 @@ function clean(d) {
   )
     throw Error();
   return {
+    ...(d.toppings ? { toppings: checkedList(d.toppings) } : {}),
     name: d.name.trim(),
     c: d.c,
     fx: d.fx.length === 3 ? [...d.fx, 0, 0, 0] : d.fx,
   };
 }
 // Store the recipe in the URL fragment so sharing needs no server.
-function shareLink(d) {
+function shareLink(d, isTop = false) {
   const page =
     location.protocol === "file:"
       ? "https://mygameindie.github.io/Drink-mixer/"
       : location.origin + location.pathname;
   const data = new TextEncoder().encode(
-    JSON.stringify({ version: 2, drink: d }),
+    JSON.stringify(
+      isTop
+        ? { version: 3, topping: d }
+        : { version: d.toppings?.length ? 3 : 2, drink: d },
+    ),
   );
   return (
     page +
@@ -565,7 +588,7 @@ function shareLink(d) {
 
 function previewLink(link) {
   try {
-    if (link.length > 8192) throw Error();
+    if (link.length > 16384) throw Error();
     const url = new URL(link);
     if (
       !["https:", "http:"].includes(url.protocol) ||
@@ -576,11 +599,13 @@ function previewLink(link) {
       url.hash.slice(7).replaceAll("-", "+").replaceAll("_", "/"),
     );
     const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
-    const { version, drink } = JSON.parse(
+    const { version, drink, topping } = JSON.parse(
       new TextDecoder("utf-8", { fatal: true }).decode(bytes),
     );
-    if (![1, 2].includes(version)) throw Error();
+    if (version === 3 && topping) return topDetails(checkedTop(topping), true);
+    if (![1, 2, 3].includes(version)) throw Error();
     let d = clean(drink);
+    if (d.toppings?.length && !drink.parts) throw Error();
     if (drink.parts !== undefined) {
       if (
         !Array.isArray(drink.parts) ||
@@ -589,11 +614,13 @@ function previewLink(link) {
       )
         throw Error();
       d.parts = drink.parts.map(clean);
-      let a = average(d.parts);
+      if (d.parts.some((p) => p.toppings)) throw Error();
+      let a = withToppings(d.parts, d.toppings || []);
       if (a.c !== d.c || String(a.fx) !== String(d.fx)) throw Error();
     }
     view("Import drink");
     note(d.name);
+    if (d.toppings?.length) note("Toppings · " + recipe(d.toppings));
     if (d.parts) note(recipe(d.parts));
     note(labels.map((label, i) => label + " " + d.fx[i]).join(" · "));
     button(
@@ -608,12 +635,12 @@ function previewLink(link) {
     );
     closeBtn();
   } catch {
-    importDialog("Invalid drink link. Paste the full link from Copy link.");
+    importDialog("Invalid link. Paste the full link from Copy link.");
   }
 }
 
 function importDialog(
-  message = "Paste a Night Shift drink link to preview it.",
+  message = "Paste a drink or topping link to preview it.",
 ) {
   view("Import link");
   note(message);
@@ -621,7 +648,7 @@ function importDialog(
   input.placeholder = "https://…#drink=…";
   input.setAttribute("aria-label", "Drink link");
   input.required = true;
-  input.maxLength = 8192;
+  input.maxLength = 16384;
   form.append(input);
   button(form, "Preview", () => {}, "mint").type = "submit";
   closeBtn();
@@ -642,7 +669,9 @@ $("#importDrink").onclick = () => importDialog();
 $("#newDrink").onclick = () => editor(false);
 $("#undo").onclick = () => {
   blended = false;
-  cup.pop();
+  const removed = cup.pop();
+  if (removed?.attached)
+    toppings = toppings.filter((t) => !removed.attached.includes(t));
   render();
 };
 $("#shake").onclick = () => shake();

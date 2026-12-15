@@ -325,3 +325,56 @@ dialog h2 {
 .fx5 {
   color: #88ccff;
 }
+#extras {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#extras button,
+.choices button {
+  padding: 7px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.topIcon {
+  display: block;
+  width: 50px;
+  height: 50px;
+  image-rendering: pixelated;
+  margin: 8px auto;
+}
+#extras img,
+form button img {
+  display: inline-block;
+  vertical-align: middle;
+  width: 19px;
+  height: 19px;
+  margin: 0 5px 0 0;
+}
+.choices {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+  margin-bottom: 15px;
+}
+.choices button {
+  font-size: 20px;
+  padding: 5px 0;
+}
+#shelf .createTop {
+  grid-column: 1/-1;
+  color: #73f6d8;
+}
+nav {
+  gap: 3px;
+}
+nav button {
+  padding: 8px;
+  font-size: 14px;
+}
+@media (max-width: 440px) {
+  nav button {
+    padding: 7px 4px;
+    font-size: 13px;
+  }
+}
