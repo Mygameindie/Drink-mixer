@@ -1,128 +1,58 @@
 <!doctype html>
-<html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Night Shift • Drink Mixer</title>
-<style>
-*{box-sizing:border-box}body{margin:auto;background:#0e0b20;color:#faf1ff;font:16px system-ui;max-width:1150px;padding:24px}header,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:24px}b,h2,label,small,strong{font:bold 14px monospace;letter-spacing:1px;text-transform:uppercase}h1{margin:0;font:italic 1000 32px system-ui;letter-spacing:-2px;text-shadow:3px 3px #882a97}i{color:#ff7ebb}small{color:#c2afd9;font-size:12px}button,input,dialog{font:600 15px system-ui;color:inherit;background:#31244e;border:1px solid #554071;border-radius:10px;padding:12px 16px}button{cursor:pointer;box-shadow:0 3px #100a20}button:hover{border-color:#ff91cb;filter:brightness(1.15)}button:active{transform:translateY(2px)}button:disabled{opacity:.45;cursor:default}.pink{background:#ff86bd;color:#300f37;border-color:#ffaacf}.mint{background:#68eed5;color:#15223d;border-color:#96ffed}main{display:grid;grid-template-columns:1.1fr 1fr;gap:20px}section,dialog{background:#1c1634;border:1px solid #41355d;border-radius:18px;overflow:hidden}article{padding:20px}.row{justify-content:space-between}canvas{width:100%;display:block;image-rendering:pixelated}h2{margin:0;font-size:17px}#order{padding:14px 18px;background:#30204b;font-size:14px}strong{color:#75f3d9}#shelf{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-height:510px;overflow:auto;padding:3px 1px 6px}#shelf button{padding:10px 2px;background:linear-gradient(#281e46,#362653);font-size:14px;overflow-wrap:anywhere}svg{display:block;margin:0 auto 5px;height:76px}em{font:12px monospace;color:#d7c3ef;display:block;margin:5px auto}nav{margin:16px 0}nav button{background:transparent;border:none;box-shadow:none;color:#c0afd7;padding:9px 12px}nav .on{background:#483262;color:white}#mix{color:#d8c9ea;font-size:14px;min-height:44px;margin:10px 0;overflow-wrap:anywhere}.actions{display:flex;gap:8px}.actions button{flex:1;padding:12px 4px}#meters{display:flex;gap:12px;margin:18px 0}#meters div{flex:1;font:13px monospace}progress{display:block;width:100%;height:10px;margin-top:6px}dialog{width:min(410px,94%);padding:22px;overflow:auto}dialog::backdrop{background:#09051bc9}input{width:100%;margin:8px 0 16px;height:46px}input[type=color]{padding:4px}input[type=range]{height:20px;accent-color:#ff86bd}p{font-weight:400;color:#d5c4ed;overflow-wrap:anywhere}#notice{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);padding:13px 18px;background:#fff0fb;color:#2a133d;border-radius:12px;pointer-events:none;width:max-content;max-width:94%}#notice:empty{display:none}footer{text-align:center;margin:20px;color:#a494bf;font-size:13px}
-@media(max-width:800px){main{grid-template-columns:1fr;gap:12px}body{padding:10px;max-width:550px}article{padding:13px}header{margin-bottom:12px}h1{font-size:26px}header button{padding:9px;font-size:13px}canvas{max-height:240px;object-fit:cover;object-position:bottom}#meters{margin:10px 0}#mix{min-height:23px}nav{margin:8px 0}svg{height:58px}}
-</style>
-<header><h1>⚡ NIGHT <i>SHIFT</i></h1><div class=row><button onclick="fileInput.click()">↓ Import drink</button><button class=pink onclick="editor(false)">＋ New drink</button></div></header>
-<main><section><div id=order class=row></div><canvas width=300 height=174 aria-label="Pixel cat tending a rooftop bar at sunset"></canvas>
-<article><div class=row><h2>Your mix</h2><small id=count></small></div><div id=mix></div><div id=meters></div>
-<div class=actions><button id=undo onclick="cup.pop();render()">↶ Undo</button><button id=save onclick="editor(true)">Save mix</button><button id=taste class=mint onclick="drink()">Drink!</button></div></article></section>
-<section><article><div class=row><h2>Drink shelf</h2><small id=score></small></div><nav></nav><div id=shelf></div></article></section></main>
-<footer>Tap classics to pour • Open saved drinks to pour or download • Tap again for a stronger ratio • Effects are fictional game stats</footer>
-<dialog><form></form></dialog><input type=file hidden id=fileInput accept=".json,application/json"><div role=status id=notice></div>
-<script>
-const $=s=>document.querySelector(s), labels=['Tipsy','Energy','Awake'], colors=['#ff84c3','#ffcf68','#63edee']
-const base=[['Moon Rum','c586ff',90,0,0],['Volt Pop','f9e643',0,96,12],['Cold Brew','ee9153',0,15,96],['Berry Fizz','ff478b',5,56,30],['Mint Tea','49efad',0,12,65],['Blue Wave','439bff',40,25,5],['Peach Soda','ff996f',0,47,15],['Star Wine','e54272',65,0,8],['Ice Water','9aeaff',0,0,0]].map(([name,c,...fx])=>({name,c:'#'+c,fx}))
-let shelf=[],cup=[],tab=0,points=0,round=0,timer
-try{shelf=JSON.parse(localStorage.nightShelf||'[]');points=Number(localStorage.nightPoints)||0}catch{}
-function tell(msg){$('#notice').textContent=msg;clearTimeout(timer);timer=setTimeout(()=>$('#notice').textContent='',3400)}
-function persist(){try{localStorage.nightShelf=JSON.stringify(shelf);localStorage.nightPoints=points}catch{tell('Storage full or unavailable. Download your drink to keep it.')}}
-function average(list){const mean=f=>Math.round(list.reduce((a,d)=>a+f(d),0)/list.length)
-return {c:'#'+[1,3,5].map(i=>mean(d=>parseInt(d.c.slice(i,i+2),16)).toString(16).padStart(2,'0')).join(''),fx:labels.map((_,i)=>mean(d=>d.fx[i]))}}
-function recipe(list){return list.map(d=>d.name).join(' + ')}
-const ctx=$('canvas').getContext('2d')
-function scene(color,level,mood=-1){
-function box(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h)}
-let seed=99;function rand(n){seed=seed*16807%2147483647;return seed%n}
-let sky=ctx.createLinearGradient(0,0,0,120)
-;['#271657','#7941ae','#ea61a6','#ffba78'].forEach((c,i)=>sky.addColorStop(i/3,c))
-box(0,0,300,174,sky)
-for(let i=0;i<65;i++){let x=rand(300),y=rand(67);box(x,y,1,1,'white');if(i%9===0){box(x-1,y,3,1,'white');box(x,y-2,1,5,'white')}}
-for(let y=-27;y<28;y++){let w=Math.round(Math.sqrt(729-y*y));if(y<3||y%5)box(206-w,60+y,2*w,1,y<0?'#fff19b':'#ffaf78')}
-for(let k=0;k<2;k++)for(let x=0;x<300;){let w=12+rand(19),h=57+rand(46)+k*20,c=k?'#241844':'#59317b';box(x,h,w,150-h,c);box(x+4,h-6,5,8,c);for(let j=x+3;j<x+w-2;j+=5)for(let y=h+4;y<130;y+=7)if(rand(3))box(j,y,2,3,['#ff91be','#966be3','#65bfef'][rand(3)]);x+=w}
-box(0,129,300,45,'#482453');box(0,130,300,3,'#ff7caf');for(let y of [140,154,170])box(0,y,300,2,'#301a43')
-for(let x=0;x<300;x+=26){let y=Math.round(7+15*Math.sin(x/95));box(x,y,26,1,'#261839');box(x+10,y,2,6,'#261839');box(x+9,y+5,4,5,'#ffe285');box(x+7,y+4,8,7,'#ffc06944')}
-let ink='#190f33',fur='#ab87ed'
-box(37,108,57,21,ink);box(41,111,49,18,fur);box(56,112,20,17,'#ffe7e3')
-for(let i=0;i<19;i++){for(let x of [36,80]){box(x,68+i,i+4,1,ink);box(x+1,72+i,Math.max(0,i-3),1,'#ff96ba')}}
-box(32,83,72,27,ink);box(38,110,60,5,ink);box(36,86,64,21,fur);box(41,105,54,6,fur)
-for(let x of [48,81]){box(x,91,6,mood===0?2:9,ink);if(mood!==0)box(x+1,91,2,3,'white');box(x-3,102,10,3,'#ff76ad');box(x-4,123,15,9,ink);box(x-2,125,11,6,fur)}
-box(65,99,5,3,ink);box(61,103,4,2,ink);box(70,103,4,2,ink)
-if(mood>=0){ctx.fillStyle='white';ctx.font='bold 11px monospace';ctx.fillText(['~ Hic! ~','BOOST!','Wide awake!','Chill...'][mood],35,60)}
-box(108,148,91,6,ink);box(116,145,75,4,'#bd65ba')
-for(let i=0;i<46;i++)box(160+(i>>1),97-i,3,2,i%8<4?'white':'#ff4686')
-for(let y=0;y<74;y++){let x=Math.floor(y/9);box(121+x,73+y,64-2*x,1,'#ddfaff');if(y>=3&&y<69)box(124+x,73+y,58-2*x,1,y>=69-level*11?color:'#423265bb')}
-for(let [x,y] of [[136,109],[152,119],[158,97]]){box(x,y,13,12,'#ffffff61');box(x+2,y+2,7,2,'#ffffffad')}
-box(129,81,3,20,'#ffffffbc');box(122,73,62,2,'white')
-for(let [x,h,c] of [[248,45,'#46d4c4'],[269,30,'#c463dc'],[229,24,'#ff9683']]){box(x,131-h,16,h,ink);box(x+4,119-h,8,13,ink);box(x+2,134-h,12,h-6,c);box(x+2,110+Math.floor((45-h)/3),12,8,'#ffeac9')}
-}
-const modal=$('dialog'),form=$('form')
-function button(parent,title,action,cls=''){let b=document.createElement('button');b.type='button';b.textContent=title;b.className=cls;b.onclick=action;parent.append(b);return b}
-function view(title){form.replaceChildren();let h=document.createElement('h2');h.textContent=title;form.append(h);form.onsubmit=e=>e.preventDefault();modal.showModal()}
-function note(s){let p=document.createElement('p');p.textContent=s;form.append(p)}
-function closeBtn(){button(form,'Close',()=>modal.close())}
-function render(mood=-1){
-let d=cup.length?average(cup):base[8]
-scene(d.c,cup.length,mood)
-$('#count').textContent=cup.length+' / 6 pours'
-$('#mix').textContent=cup.length?recipe(cup):'Choose a bottle to start pouring.'
-$('#meters').innerHTML=labels.map((l,i)=>'<div style="color:'+colors[i]+'">'+l+' '+d.fx[i]+'<progress style="accent-color:'+colors[i]+'" max=100 value='+d.fx[i]+'></progress></div>').join('')
-for(let id of ['undo','taste','save'])$('#'+id).disabled=!cup.length
-$('#order').innerHTML='<strong>★ Order</strong> '+labels[round%3]+' ≥ '+[40,45,45][round%3]+' · 2+ different drinks'
-$('#score').textContent='★ '+points+' pts'
-let nav=$('nav'),grid=$('#shelf');nav.replaceChildren();grid.replaceChildren()
-;['All','Classics','My drinks'].forEach((t,i)=>button(nav,t,()=>{tab=i;render()},tab===i?'on':''))
-let list=tab===1?base:tab===2?shelf:[...shelf,...base]
-if(!list.length)grid.textContent='Save or import a drink to see it here.'
-for(let item of list){
-let b=button(grid,item.name,()=>base.includes(item)?pour(item):details(item))
-b.insertAdjacentHTML('afterbegin','<svg viewBox="0 0 32 40" shape-rendering="crispEdges"><ellipse cx="16" cy="37" rx="13" ry="2" fill="#19112e"/><path fill="'+item.c+'" stroke="#180e2c" stroke-width="2" d="M11 2h10v10h3v3h3v20H5V15h3v-3h3z"/><path fill="#fff" opacity=".7" d="M8 16h2v14H8zM13 7h2v5h-2z"/><path fill="#231538" d="M6 20h20v10H6zM10 4h12v3H10z"/><path fill="'+item.c+'" d="M16 21l5 4-5 4-5-4z"/></svg>')
-let i=item.fx.indexOf(Math.max(...item.fx))
-b.insertAdjacentHTML('beforeend','<em style="color:'+colors[i]+'">'+(item.fx[i]?labels[i]+' '+item.fx[i]:'Neutral')+'</em>')
-}
-}
-function pour(d){if(cup.length===6)return tell('Glass full. Drink or undo a pour.');cup.push(d);render()}
-function drink(){
-let {fx}=average(cup),i=fx.indexOf(Math.max(...fx)),win=new Set(cup.map(x=>x.name)).size>=2&&fx[round%3]>=[40,45,45][round%3]
-if(win){points+=100;round++;persist()}
-cup=[];render(fx[i]?i:3)
-tell((win?'Order complete! +100 • ':'')+labels.map((s,j)=>s+' '+fx[j]).join(' · '))
-}
-function add(d){shelf.unshift(d);tab=2;persist();render()}
-function editor(blend){
-view(blend?'Save mix':'New drink')
-form.insertAdjacentHTML('beforeend','<p><label>Drink name<input required maxlength=40 pattern=".*\\S.*" placeholder="Midnight punch"></label></p>')
-if(blend)note(recipe(cup))
-else{
-form.insertAdjacentHTML('beforeend','<label>Color<input type=color value="#ab77ff"></label>')
-labels.forEach(l=>form.insertAdjacentHTML('beforeend','<label>'+l+' <output>25</output><input type=range value=25 min=0 max=100 oninput="this.previousElementSibling.value=this.value"></label>'))
-}
-button(form,'Save drink',()=>{},'pink').type='submit';closeBtn()
-form.onsubmit=e=>{e.preventDefault();let name=form.elements[0].value.trim()
-if(!name)return
-let d=blend?{name,...average(cup),parts:cup.map(({name,c,fx})=>({name,c,fx}))}:{name,c:$('input[type=color]').value,fx:Array.from(form.querySelectorAll('[type=range]'),el=>+el.value)}
-add(d);modal.close();details(d)}
-}
-function details(d){
-view(d.name);if(d.parts)note(recipe(d.parts))
-note(labels.map((s,i)=>s+' '+d.fx[i]).join(' · '))
-button(form,'Pour',()=>{modal.close();pour(d)},'mint')
-button(form,'Download drink',()=>{
-let url=URL.createObjectURL(new Blob([JSON.stringify({version:1,drink:d})],{type:'application/json'})),a=document.createElement('a')
-a.href=url;a.download=d.name.replace(/[^\p{L}\p{N}_-]/gu,'_')+'.drink.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)
-},'pink')
-note('Send this file to a friend. They can choose Import drink and use it in any mix.')
-if(d.parts)button(form,'Load recipe',()=>{if(!cup.length||confirm('Replace current pours?')){cup=d.parts.slice();render();modal.close()}})
-closeBtn()
-}
-function clean(d){
-if(typeof d.name!=='string'||!d.name.trim()||d.name.length>40||typeof d.c!=='string'||!/^#[a-f0-9]{6}$/i.test(d.c)||!Array.isArray(d.fx)||d.fx.length!==3||!d.fx.every(x=>Number.isInteger(x)&&x>=0&&x<=100))throw Error()
-return {name:d.name.trim(),c:d.c,fx:d.fx}
-}
-$('#fileInput').onchange=async e=>{
-let f=e.target.files[0];e.target.value='';if(!f)return
-try{
-if(f.size>65536)throw Error()
-let {version,drink}=JSON.parse(await f.text());if(version!==1)throw Error()
-let d=clean(drink)
-if(drink.parts!==undefined){
-if(!Array.isArray(drink.parts)||!drink.parts.length||drink.parts.length>6)throw Error()
-d.parts=drink.parts.map(clean);let a=average(d.parts)
-if(a.c!==d.c||String(a.fx)!==String(d.fx))throw Error()
-}
-add(d);details(d)
-}catch{tell('Invalid drink. Choose a .drink.json file from Night Shift.')}
-}
-render()
-</script></html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Night Shift • Drink Mixer</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script defer src="./script.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>⚡ NIGHT <i>SHIFT</i></h1>
+      <div class="row">
+        <button id="importDrink">↓ Import drink</button
+        ><button class="pink" id="newDrink">＋ New drink</button>
+      </div>
+    </header>
+    <main>
+      <section>
+        <div id="order" class="row"></div>
+        <canvas
+          width="300"
+          height="174"
+          aria-label="Pixel cat tending a rooftop bar at sunset"
+        ></canvas>
+        <article>
+          <div class="row">
+            <h2>Your mix</h2>
+            <small id="count"></small>
+          </div>
+          <div id="mix"></div>
+          <div id="meters"></div>
+          <div class="actions">
+            <button id="undo">↶ Undo</button><button id="save">Save mix</button
+            ><button id="taste" class="mint">Drink!</button>
+          </div>
+        </article>
+      </section>
+      <section>
+        <article>
+          <div class="row">
+            <h2>Drink shelf</h2>
+            <small id="score"></small>
+          </div>
+          <nav></nav>
+          <div id="shelf"></div>
+        </article>
+      </section>
+    </main>
+    <footer>
+      Tap classics to pour • Open saved drinks to pour or download • Tap again
+      for a stronger ratio • Effects are fictional game stats
+    </footer>
+    <dialog><form></form></dialog>
+    <input type="file" hidden id="fileInput" accept=".json,application/json" />
+    <div role="status" id="notice"></div>
+  </body>
+</html>
