@@ -31,7 +31,7 @@ function persist() {
     localStorage.nightShelf = JSON.stringify(shelf);
     localStorage.nightPoints = points;
   } catch {
-    tell("Storage full or unavailable. Download your drink to keep it.");
+    tell("Storage full or unavailable. Copy the drink link to keep it.");
   }
 }
 function average(list) {
@@ -363,24 +363,28 @@ function details(d) {
   );
   button(
     form,
-    "Download drink",
-    () => {
-      let url = URL.createObjectURL(
-          new Blob([JSON.stringify({ version: 1, drink: d })], {
-            type: "application/json",
-          }),
-        ),
-        a = document.createElement("a");
-      a.href = url;
-      a.download = d.name.replace(/[^\p{L}\p{N}_-]/gu, "_") + ".drink.json";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    "Copy link",
+    async () => {
+      const link = shareLink(d);
+      try {
+        await navigator.clipboard.writeText(link);
+        status.textContent = "Link copied. Send it to a friend!";
+      } catch {
+        status.textContent = "Select and copy the link below.";
+        field.hidden = false;
+        field.focus();
+        field.select();
+      }
     },
     "pink",
   );
-  note(
-    "Send this file to a friend. They can choose Import drink and use it in any mix.",
-  );
+  const status = document.createElement("p");
+  status.textContent = "Anyone with this link can save and remix a copy.";
+  const field = document.createElement("input");
+  field.readOnly = field.hidden = true;
+  field.setAttribute("aria-label", "Drink link");
+  field.value = shareLink(d);
+  form.append(status, field);
   if (d.parts)
     button(form, "Load recipe", () => {
       if (!cup.length || confirm("Replace current pours?")) {
@@ -389,6 +393,27 @@ function details(d) {
         modal.close();
       }
     });
+  button(
+    form,
+    "Delete drink",
+    () => {
+      const index = shelf.indexOf(d);
+      if (
+        index < 0 ||
+        !confirm(
+          "Delete “" +
+            d.name +
+            "” from My drinks? Shared links will still work.",
+        )
+      )
+        return;
+      shelf.splice(index, 1);
+      modal.close();
+      persist();
+      render();
+    },
+    "danger",
+  );
   closeBtn();
 }
 function clean(d) {
@@ -405,13 +430,41 @@ function clean(d) {
     throw Error();
   return { name: d.name.trim(), c: d.c, fx: d.fx };
 }
-$("#fileInput").onchange = async (e) => {
-  let f = e.target.files[0];
-  e.target.value = "";
-  if (!f) return;
+// Store the recipe in the URL fragment so sharing needs no server.
+function shareLink(d) {
+  const page =
+    location.protocol === "file:"
+      ? "https://mygameindie.github.io/Drink-mixer/"
+      : location.origin + location.pathname;
+  const data = new TextEncoder().encode(
+    JSON.stringify({ version: 1, drink: d }),
+  );
+  return (
+    page +
+    "#drink=" +
+    btoa(String.fromCharCode(...data))
+      .replaceAll("+", "-")
+      .replaceAll("/", "_")
+      .replace(/=+$/, "")
+  );
+}
+
+function previewLink(link) {
   try {
-    if (f.size > 65536) throw Error();
-    let { version, drink } = JSON.parse(await f.text());
+    if (link.length > 8192) throw Error();
+    const url = new URL(link);
+    if (
+      !["https:", "http:"].includes(url.protocol) ||
+      !/^#drink=[A-Za-z0-9_-]+$/.test(url.hash)
+    )
+      throw Error();
+    const raw = atob(
+      url.hash.slice(7).replaceAll("-", "+").replaceAll("_", "/"),
+    );
+    const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+    const { version, drink } = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+    );
     if (version !== 1) throw Error();
     let d = clean(drink);
     if (drink.parts !== undefined) {
@@ -425,14 +478,53 @@ $("#fileInput").onchange = async (e) => {
       let a = average(d.parts);
       if (a.c !== d.c || String(a.fx) !== String(d.fx)) throw Error();
     }
-    add(d);
-    details(d);
+    view("Import drink");
+    note(d.name);
+    if (d.parts) note(recipe(d.parts));
+    note(labels.map((label, i) => label + " " + d.fx[i]).join(" · "));
+    button(
+      form,
+      "Add to My drinks",
+      () => {
+        add(d);
+        modal.close();
+        details(d);
+      },
+      "mint",
+    );
+    closeBtn();
   } catch {
-    tell("Invalid drink. Choose a .drink.json file from Night Shift.");
+    importDialog("Invalid drink link. Paste the full link from Copy link.");
   }
-};
+}
 
-$("#importDrink").onclick = () => $("#fileInput").click();
+function importDialog(
+  message = "Paste a Night Shift drink link to preview it.",
+) {
+  view("Import link");
+  note(message);
+  const input = document.createElement("input");
+  input.placeholder = "https://…#drink=…";
+  input.setAttribute("aria-label", "Drink link");
+  input.required = true;
+  input.maxLength = 8192;
+  form.append(input);
+  button(form, "Preview", () => {}, "mint").type = "submit";
+  closeBtn();
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    previewLink(input.value.trim());
+  };
+}
+
+function openSharedDrink() {
+  if (!location.hash.startsWith("#drink=")) return;
+  const link = location.href;
+  history.replaceState(null, "", link.split("#")[0]);
+  previewLink(link);
+}
+window.addEventListener("hashchange", openSharedDrink);
+$("#importDrink").onclick = () => importDialog();
 $("#newDrink").onclick = () => editor(false);
 $("#undo").onclick = () => {
   cup.pop();
@@ -450,3 +542,5 @@ render();
 document.addEventListener("gesturestart", (event) => event.preventDefault(), {
   passive: false,
 });
+
+openSharedDrink();

@@ -284,11 +284,25 @@ progress {
 }
 
 /* Keep touch scrolling available without zooming the game. */
-html, body, #shelf, dialog, button {
+html,
+body,
+#shelf,
+dialog,
+button {
   touch-action: pan-x pan-y;
 }
 @media (any-pointer: coarse) {
   input {
     font-size: 16px;
   }
+}
+dialog button {
+  margin: 4px 5px 5px 0;
+}
+.danger {
+  color: #ff9cae;
+  border-color: #ae496b;
+}
+dialog h2 {
+  overflow-wrap: anywhere;
 }
