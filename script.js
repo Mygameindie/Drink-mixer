@@ -1,15 +1,16 @@
 const $ = (s) => document.querySelector(s),
-  labels = ["Tipsy", "Energy", "Awake"];
+  labels = ["Tipsy", "Energy", "Awake", "Fizz", "Hot", "Cold"];
+const targets = [40, 45, 45, 45, 40, 45];
 const base = [
-  ["Moon Rum", "c586ff", 90, 0, 0],
-  ["Volt Pop", "f9e643", 0, 96, 12],
-  ["Cold Brew", "ee9153", 0, 15, 96],
-  ["Berry Fizz", "ff478b", 5, 56, 30],
-  ["Mint Tea", "49efad", 0, 12, 65],
-  ["Blue Wave", "439bff", 40, 25, 5],
-  ["Peach Soda", "ff996f", 0, 47, 15],
-  ["Star Wine", "e54272", 65, 0, 8],
-  ["Ice Water", "9aeaff", 0, 0, 0],
+  ["Moon Rum", "c586ff", 90, 0, 0, 0, 20, 0],
+  ["Volt Pop", "f9e643", 0, 96, 12, 68, 0, 20],
+  ["Cold Brew", "ee9153", 0, 15, 96, 0, 0, 55],
+  ["Berry Fizz", "ff478b", 5, 56, 30, 95, 0, 15],
+  ["Mint Tea", "49efad", 0, 12, 65, 0, 95, 0],
+  ["Blue Wave", "439bff", 40, 25, 5, 15, 0, 80],
+  ["Peach Soda", "ff996f", 0, 47, 15, 80, 0, 10],
+  ["Star Wine", "e54272", 65, 0, 8, 12, 0, 0],
+  ["Ice Water", "9aeaff", 0, 0, 0, 0, 0, 100],
 ].map(([name, c, ...fx]) => ({ name, c: "#" + c, fx }));
 let shelf = [],
   cup = [],
@@ -18,7 +19,11 @@ let shelf = [],
   round = 0,
   timer;
 try {
-  shelf = JSON.parse(localStorage.nightShelf || "[]");
+  shelf = JSON.parse(localStorage.nightShelf || "[]").map((d) => {
+    const item = clean(d);
+    if (d.parts) item.parts = d.parts.map(clean);
+    return item;
+  });
   points = Number(localStorage.nightPoints) || 0;
 } catch {}
 function tell(msg) {
@@ -54,7 +59,36 @@ function recipe(list) {
   return list.map((d) => d.name).join(" + ");
 }
 const ctx = $("canvas").getContext("2d");
-function scene(color, level, mood = -1) {
+let blended = false;
+let shaking = false;
+function shake(done = () => {}) {
+  if (shaking) return;
+  if (cup.length < 2 || blended) return done();
+  const color = average(cup).c;
+  const duration = matchMedia("(prefers-reduced-motion: reduce)").matches
+    ? 0
+    : 950;
+  shaking = true;
+  $("main").inert = true;
+  $("#shake").textContent = "Mixing";
+  const start = performance.now();
+  function frame(now) {
+    const t = duration ? Math.max(0, (now - start) / duration) : 1;
+    if (t < 1) {
+      scene(color, cup.length, -1, t);
+      requestAnimationFrame(frame);
+      return;
+    }
+    blended = true;
+    shaking = false;
+    $("main").inert = false;
+    render();
+    done();
+  }
+  requestAnimationFrame(frame);
+}
+
+function scene(color, level, mood = -1, t = 0) {
   function box(x, y, w, h, c) {
     ctx.fillStyle = c;
     ctx.fillRect(x, y, w, h);
@@ -135,13 +169,28 @@ function scene(color, level, mood = -1) {
     ctx.fillStyle = "white";
     ctx.font = "bold 11px monospace";
     ctx.fillText(
-      ["~ Hic! ~", "BOOST!", "Wide awake!", "Chill..."][mood],
+      [
+        "~ Hic! ~",
+        "BOOST!",
+        "Wide awake!",
+        "Pop pop!",
+        "Hot hot!",
+        "Brrr!",
+        "Chill...",
+      ][mood],
       35,
       60,
     );
   }
   box(108, 148, 91, 6, ink);
   box(116, 145, 75, 4, "#bd65ba");
+  // Keep the coaster fixed while the glass lifts, swings and settles.
+  const lift = Math.sin(Math.PI * t);
+  const swing = lift * Math.sin(10 * Math.PI * t);
+  ctx.save();
+  ctx.translate(153 + 21 * swing, 110 - 25 * lift + 4 * swing);
+  ctx.rotate(0.29 * swing);
+  ctx.translate(-153, -110);
   for (let i = 0; i < 46; i++)
     box(160 + (i >> 1), 97 - i, 3, 2, i % 8 < 4 ? "white" : "#ff4686");
   for (let y = 0; y < 74; y++) {
@@ -153,19 +202,75 @@ function scene(color, level, mood = -1) {
         73 + y,
         58 - 2 * x,
         1,
-        y >= 69 - level * 11 ? color : "#423265bb",
+        y < 69 - level * 11
+          ? "#423265bb"
+          : blended
+            ? color
+            : cup[Math.floor((68 - y) / 11)].c,
       );
+  }
+  if (t > 0) {
+    ctx.globalAlpha = Math.min(1, t * 1.5);
+    for (let y = 69 - level * 11; y < 69; y++) {
+      const inset = Math.floor(y / 9);
+      box(124 + inset, 73 + y, 58 - 2 * inset, 1, color);
+    }
+    ctx.globalAlpha = lift;
+    for (let i = 0; i < 22; i++) {
+      const rise = (i * 0.37 + t * 2) % 1;
+      box(
+        135 + ((i * 13) % 35) + 4 * swing,
+        139 - rise * (level * 11 - 3),
+        2,
+        2,
+        "#ffffffba",
+      );
+    }
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const x = 153 + side * (40 + i * 6);
+        const y = 84 + i * 13 + 6 * swing;
+        box(x - 3, y, 7, 1, "#fff5bc");
+        box(x, y - 3, 1, 7, "#fff5bc");
+      }
+    }
+    ctx.globalAlpha = 1;
   }
   for (let [x, y] of [
     [136, 109],
     [152, 119],
     [158, 97],
   ]) {
+    x -= 4 * swing;
+    y -= 3 * Math.abs(swing);
     box(x, y, 13, 12, "#ffffff61");
     box(x + 2, y + 2, 7, 2, "#ffffffad");
   }
   box(129, 81, 3, 20, "#ffffffbc");
   box(122, 73, 62, 2, "white");
+  if (level) {
+    const [, , , fizz, hot, cold] = average(cup).fx;
+    for (let i = 0; i < Math.round(fizz / 6); i++) {
+      const x = 135 + ((i * 17) % 37),
+        y = 137 - ((i * 7 + t * 40) % (level * 11 - 4));
+      box(x, y, 2, 2, "#fffee1");
+    }
+    for (let i = 0; i < Math.round(hot / 25); i++) {
+      for (let j = 0; j < 17; j++) {
+        const x = 132 + i * 12 + Math.round(2 * Math.sin(j / 3 + t * 10));
+        box(x, 69 - j, 2, 1, "#ffead8bb");
+      }
+    }
+    for (let i = 0; i < Math.round(cold / 20); i++) {
+      const x = 133 + i * 10,
+        y = 78 + (i % 2) * 6;
+      box(x - 3, y, 7, 1, "#c7ffff");
+      box(x, y - 3, 1, 7, "#ffffff");
+      for (let a of [-2, 2])
+        for (let b of [-2, 2]) box(x + a, y + b, 1, 1, "white");
+    }
+  }
+  ctx.restore();
   for (let [x, h, c] of [
     [248, 45, "#46d4c4"],
     [269, 30, "#c463dc"],
@@ -205,8 +310,10 @@ function closeBtn() {
   button(form, "Close", () => modal.close());
 }
 function render(mood = -1) {
-  let d = cup.length ? average(cup) : base[8];
+  let d = cup.length ? average(cup) : { c: "#ffffff", fx: labels.map(() => 0) };
   scene(d.c, cup.length, mood);
+  $("#shake").disabled = cup.length < 2 || blended;
+  $("#shake").textContent = blended ? "Mixed ✓" : "Shake";
   $("#count").textContent = cup.length + " / 6 pours";
   $("#mix").textContent = cup.length
     ? recipe(cup)
@@ -228,9 +335,9 @@ function render(mood = -1) {
   for (let id of ["undo", "taste", "save"]) $("#" + id).disabled = !cup.length;
   $("#order").innerHTML =
     "<strong>★ Order</strong> " +
-    labels[round % 3] +
+    labels[round % labels.length] +
     " ≥ " +
-    [40, 45, 45][round % 3] +
+    targets[round % labels.length] +
     " · 2+ different drinks";
   $("#score").textContent = "★ " + points + " pts";
   let nav = $("nav"),
@@ -275,6 +382,7 @@ function render(mood = -1) {
 }
 function pour(d) {
   if (cup.length === 6) return tell("Glass full. Drink or undo a pour.");
+  blended = false;
   cup.push(d);
   render();
 }
@@ -283,14 +391,15 @@ function drink() {
     i = fx.indexOf(Math.max(...fx)),
     win =
       new Set(cup.map((x) => x.name)).size >= 2 &&
-      fx[round % 3] >= [40, 45, 45][round % 3];
+      fx[round % labels.length] >= targets[round % labels.length];
   if (win) {
     points += 100;
     round++;
     persist();
   }
+  blended = false;
   cup = [];
-  render(fx[i] ? i : 3);
+  render(fx[i] ? i : 6);
   tell(
     (win ? "Order complete! +100 • " : "") +
       labels.map((s, j) => s + " " + fx[j]).join(" · "),
@@ -319,7 +428,7 @@ function editor(blend) {
         "beforeend",
         "<label>" +
           l +
-          " <output>25</output><input type=range value=25 min=0 max=100></label>",
+          " <output>0</output><input type=range value=0 min=0 max=100></label>",
       ),
     );
   }
@@ -388,6 +497,7 @@ function details(d) {
   if (d.parts)
     button(form, "Load recipe", () => {
       if (!cup.length || confirm("Replace current pours?")) {
+        blended = false;
         cup = d.parts.slice();
         render();
         modal.close();
@@ -424,11 +534,15 @@ function clean(d) {
     typeof d.c !== "string" ||
     !/^#[a-f0-9]{6}$/i.test(d.c) ||
     !Array.isArray(d.fx) ||
-    d.fx.length !== 3 ||
+    ![3, 6].includes(d.fx.length) ||
     !d.fx.every((x) => Number.isInteger(x) && x >= 0 && x <= 100)
   )
     throw Error();
-  return { name: d.name.trim(), c: d.c, fx: d.fx };
+  return {
+    name: d.name.trim(),
+    c: d.c,
+    fx: d.fx.length === 3 ? [...d.fx, 0, 0, 0] : d.fx,
+  };
 }
 // Store the recipe in the URL fragment so sharing needs no server.
 function shareLink(d) {
@@ -437,7 +551,7 @@ function shareLink(d) {
       ? "https://mygameindie.github.io/Drink-mixer/"
       : location.origin + location.pathname;
   const data = new TextEncoder().encode(
-    JSON.stringify({ version: 1, drink: d }),
+    JSON.stringify({ version: 2, drink: d }),
   );
   return (
     page +
@@ -465,7 +579,7 @@ function previewLink(link) {
     const { version, drink } = JSON.parse(
       new TextDecoder("utf-8", { fatal: true }).decode(bytes),
     );
-    if (version !== 1) throw Error();
+    if (![1, 2].includes(version)) throw Error();
     let d = clean(drink);
     if (drink.parts !== undefined) {
       if (
@@ -527,11 +641,13 @@ window.addEventListener("hashchange", openSharedDrink);
 $("#importDrink").onclick = () => importDialog();
 $("#newDrink").onclick = () => editor(false);
 $("#undo").onclick = () => {
+  blended = false;
   cup.pop();
   render();
 };
-$("#save").onclick = () => editor(true);
-$("#taste").onclick = drink;
+$("#shake").onclick = () => shake();
+$("#save").onclick = () => shake(() => editor(true));
+$("#taste").onclick = () => shake(drink);
 form.addEventListener("input", ({ target }) => {
   if (target.type === "range")
     target.previousElementSibling.value = target.value;

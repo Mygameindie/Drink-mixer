@@ -306,3 +306,22 @@ dialog button {
 dialog h2 {
   overflow-wrap: anywhere;
 }
+@media (max-width: 440px) {
+  .actions button {
+    font-size: 13px;
+    padding-inline: 1px;
+  }
+}
+#meters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.fx3 {
+  color: #e2a7ff;
+}
+.fx4 {
+  color: #ff9973;
+}
+.fx5 {
+  color: #88ccff;
+}
