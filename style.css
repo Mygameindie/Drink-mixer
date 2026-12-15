@@ -282,3 +282,13 @@ progress {
   accent-color: currentColor;
   color: inherit;
 }
+
+/* Keep touch scrolling available without zooming the game. */
+html, body, #shelf, dialog, button {
+  touch-action: pan-x pan-y;
+}
+@media (any-pointer: coarse) {
+  input {
+    font-size: 16px;
+  }
+}

@@ -445,3 +445,8 @@ form.addEventListener("input", ({ target }) => {
     target.previousElementSibling.value = target.value;
 });
 render();
+
+// Safari can allow pinch gestures even with a fixed viewport.
+document.addEventListener("gesturestart", (event) => event.preventDefault(), {
+  passive: false,
+});
